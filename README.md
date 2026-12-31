@@ -6,7 +6,7 @@ A responsive full-stack AI chat workspace powered by Google's Gemini API. The br
 - Frontend: HTML, CSS and JavaScript (no frontend build step)
 - Backend: Python + FastAPI
 - AI: Google Gemini via the `google-genai` SDK
-- Hosting: Vercel Python serverless functions
+- Hosting: Vercel FastAPI/Python Functions
 
 ## Features
 - Responsive chat workspace with prompt suggestions
@@ -14,7 +14,7 @@ A responsive full-stack AI chat workspace powered by Google's Gemini API. The br
 - Central settings in `config.py` with environment-variable overrides
 - Server-side API key handling and health endpoint
 - Configurable model, system prompt, temperature, output tokens and history length
-- Vercel deployment files: `vercel.json` and `api/index.py`
+- Vercel configuration: `vercel.json`; Vercel detects the FastAPI app in `app/main.py`
 
 ## Run locally
 
@@ -56,7 +56,7 @@ Open `http://127.0.0.1:8000`.
 1. Push this repository to GitHub (the `main` branch is the deployment branch).
 2. Sign in to Vercel and choose **Add New → Project**.
 3. Import `sujainsurance-source/ai-test` from GitHub.
-4. Keep the project root as the repository root. Vercel detects the Python function in `api/index.py`; `vercel.json` routes the homepage and API requests to FastAPI.
+4. Keep the project root as the repository root and use the FastAPI framework preset (or let Vercel detect it). Vercel detects the `app` instance in `app/main.py`; the existing `StaticFiles` mount serves the frontend assets.
 5. In **Project → Settings → Environment Variables**, add:
    - `GEMINI_API_KEY` — your private Gemini API key (required)
    - `GEMINI_MODEL` — a model ID enabled for your Google AI Studio project (optional; default `gemini-2.5-flash`)
@@ -90,4 +90,4 @@ Use a model ID currently available to your Google AI Studio project. Model avail
 
 ## Current limitations and production hardening
 
-Chat history currently lives in browser memory and is not saved to a database. Before offering this publicly to multiple users, add authentication, per-user rate limits/quotas, abuse protection, monitoring and a privacy policy. Vercel serverless instances are not a persistent database; use a managed database if durable accounts or chat history are required.
+Chat history currently lives in browser memory and is not saved to a database. Before offering this publicly to multiple users, add authentication, per-user rate limits/quotas, abuse protection, monitoring and a privacy policy. Vercel Functions are not a persistent database; use a managed database if durable accounts or chat history are required.

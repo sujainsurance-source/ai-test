@@ -1,4 +1,4 @@
-"""Astra AI — secure Gemini-powered chatbot API."""
+"""Astra AI - secure Gemini-powered chatbot API."""
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException
@@ -36,19 +36,32 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "app": settings.app_name, "model": settings.gemini_model, "configured": bool(settings.gemini_api_key)}
+    return {"status": "ok", "app": settings.app_name, "model": settings.gemini_model,
+            "configured": bool(settings.gemini_api_key)}
 
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(payload: ChatRequest):
     client = get_client()
-    contents = [types.Content(role="user" if m.role == "user" else "model", parts=[types.Part.from_text(text=m.content)]) for m in payload.messages[-settings.max_history_messages:]]
+    contents = []
+    for item in payload.messages[-settings.max_history_messages:]:
+        contents.append(types.Content(
+            role="user" if item.role == "user" else "model",
+            parts=[types.Part.from_text(text=item.content)]
+        ))
     try:
         response = client.models.generate_content(
-            model=settings.gemini_model, contents=contents,
-            config=types.GenerateContentConfig(system_instruction=settings.system_prompt, temperature=settings.temperature, max_output_tokens=settings.max_output_tokens),
+            model=settings.gemini_model,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                system_instruction=settings.system_prompt,
+                temperature=settings.temperature,
+                max_output_tokens=settings.max_output_tokens,
+            ),
         )
-        return ChatResponse(reply=response.text or "I couldn't generate a text response. Please try again.", model=settings.gemini_model)
+        answer = response.text or "I couldn't generate a text response. Please try again."
+        return ChatResponse(reply=answer, model=settings.gemini_model)
     except Exception as exc:
+        # Do not expose provider internals or credentials to the browser.
         print(f"Gemini request failed: {type(exc).__name__}: {exc}")
         raise HTTPException(status_code=502, detail="Gemini request failed. Check your API key, model name, quota, and server logs.")
 

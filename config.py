@@ -13,7 +13,11 @@ class Settings:
     port: int = int(os.getenv("PORT", "8000"))
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    system_prompt: str = os.getenv("SYSTEM_PROMPT", "You are Astra, a helpful, accurate, friendly AI assistant. Answer clearly, use the user's language, explain complex ideas simply, and never invent facts.")
+    system_prompt: str = os.getenv(
+        "SYSTEM_PROMPT",
+        "You are Astra, a helpful, accurate, friendly AI assistant. Answer clearly, "
+        "use the user's language, explain complex ideas simply, and never invent facts."
+    )
     max_output_tokens: int = int(os.getenv("MAX_OUTPUT_TOKENS", "4096"))
     temperature: float = float(os.getenv("TEMPERATURE", "0.7"))
     max_history_messages: int = int(os.getenv("MAX_HISTORY_MESSAGES", "24"))

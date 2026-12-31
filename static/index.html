@@ -1,6 +1,45 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090b13"><meta name="description" content="Astra AI — your intelligent workspace, powered by Gemini."><title>Astra AI — Intelligent Workspace</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/style.css"></head>
-<body><div class="app-shell"><aside class="sidebar" id="sidebar"><div class="brand"><div class="brand-mark">✦</div><span>astra<span class="brand-ai">.ai</span></span></div><button class="new-chat" id="newChat"><span>＋</span> New conversation <kbd>⌘ K</kbd></button><div class="side-label">WORKSPACE</div><button class="nav-item active"><span>◈</span> Chat</button><button class="nav-item" id="historyNav"><span>◷</span> Recent chats</button><div class="side-label recent-label">YOUR SPACE</div><div class="side-note"><span class="online-dot"></span><div><b>Gemini engine</b><small id="engineStatus">Connecting…</small></div></div><div class="sidebar-bottom"><div class="avatar">S</div><div class="profile"><b>Personal workspace</b><small>API-powered workspace</small></div><span class="more">•••</span></div></aside>
-<main class="main"><header class="topbar"><button class="mobile-menu" id="menuBtn">☰</button><div class="breadcrumb">Workspace <span>/</span> <b>New chat</b></div><div class="top-actions"><span class="secure"><i></i> Private session</span><button class="icon-btn" id="clearBtn" title="Clear conversation">↺</button></div></header>
-<section class="chat-area" id="chatArea"><div class="welcome" id="welcome"><div class="hero-orb"><div class="orb-core">✦</div><span class="orb-ring ring-one"></span><span class="orb-ring ring-two"></span></div><div class="eyebrow"><span></span> YOUR AI WORKSPACE</div><h1>Ideas into <em>intelligence.</em></h1><p class="welcome-copy">A thoughtful AI partner for your questions, code, creativity, and everything in between.</p><div class="suggestions"><button class="suggestion" data-prompt="Explain how artificial intelligence works in simple terms."><span>✧</span><b>Learn something</b><small>Explain a complex topic simply</small><i>↗</i></button><button class="suggestion" data-prompt="Help me build a modern website. Give me a clear plan and starter code."><span>⌘</span><b>Build with code</b><small>Plan, debug, and create</small><i>↗</i></button><button class="suggestion" data-prompt="Help me brainstorm five creative ideas for a new project."><span>☼</span><b>Get inspired</b><small>Explore fresh possibilities</small><i>↗</i></button><button class="suggestion" data-prompt="Summarize the key points and create an actionable checklist for me."><span>▤</span><b>Get productive</b><small>Organize thoughts and tasks</small><i>↗</i></button></div></div><div class="messages" id="messages" aria-live="polite"></div></section>
-<footer class="composer-wrap"><div class="composer"><textarea id="prompt" rows="1" placeholder="Message Astra… (Enter to send, Shift + Enter for new line)"></textarea><div class="composer-tools"><div class="model-chip"><span></span><select id="modelSelect" aria-label="Gemini model"><option value="configured">Gemini · configured model</option></select></div><div class="send-side"><span class="hint">AI can make mistakes</span><button id="sendBtn" class="send-btn" aria-label="Send message">↑</button></div></div></div><div class="footer-caption">Powered by Gemini <span>·</span> Your API key stays on your server</div></footer></main></div><div class="toast" id="toast"></div><script src="/static/app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#090b13"><meta name="description" content="Astra AI — your intelligent workspace, powered by Gemini.">
+  <title>Astra AI — Intelligent Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div class="brand-mark">✦</div><span>astra<span class="brand-ai">.ai</span></span></div>
+    <button class="new-chat" id="newChat"><span>＋</span> New conversation <kbd>⌘ K</kbd></button>
+    <div class="side-label">WORKSPACE</div>
+    <button class="nav-item active"><span>◈</span> Chat</button>
+    <button class="nav-item" id="historyNav"><span>◷</span> Recent chats</button>
+    <div class="side-label recent-label">YOUR SPACE</div>
+    <div class="side-note"><span class="online-dot"></span><div><b>Gemini engine</b><small id="engineStatus">Connecting…</small></div></div>
+    <div class="sidebar-bottom"><div class="avatar">S</div><div class="profile"><b>Personal workspace</b><small>Free plan · API usage</small></div><span class="more">•••</span></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><button class="mobile-menu" id="menuBtn">☰</button><div class="breadcrumb">Workspace <span>/</span> <b>New chat</b></div><div class="top-actions"><span class="secure"><i></i> Private session</span><button class="icon-btn" id="clearBtn" title="Clear conversation">↺</button></div></header>
+    <section class="chat-area" id="chatArea">
+      <div class="welcome" id="welcome">
+        <div class="hero-orb"><div class="orb-core">✦</div><span class="orb-ring ring-one"></span><span class="orb-ring ring-two"></span></div>
+        <div class="eyebrow"><span></span> YOUR AI WORKSPACE</div>
+        <h1>Ideas into <em>intelligence.</em></h1>
+        <p class="welcome-copy">A thoughtful AI partner for your questions, code, creativity, and everything in between.</p>
+        <div class="suggestions">
+          <button class="suggestion" data-prompt="Explain how artificial intelligence works in simple terms."><span>✧</span><b>Learn something</b><small>Explain a complex topic simply</small><i>↗</i></button>
+          <button class="suggestion" data-prompt="Help me build a modern website. Give me a clear plan and starter code."><span>⌘</span><b>Build with code</b><small>Plan, debug, and create</small><i>↗</i></button>
+          <button class="suggestion" data-prompt="Help me brainstorm five creative ideas for a new project."><span>☼</span><b>Get inspired</b><small>Explore fresh possibilities</small><i>↗</i></button>
+          <button class="suggestion" data-prompt="Summarize the key points and create an actionable checklist for me."><span>▤</span><b>Get productive</b><small>Organize thoughts and tasks</small><i>↗</i></button>
+        </div>
+      </div>
+      <div class="messages" id="messages" aria-live="polite"></div>
+    </section>
+    <footer class="composer-wrap"><div class="composer"><textarea id="prompt" rows="1" placeholder="Message Astra… (Enter to send, Shift + Enter for new line)"></textarea><div class="composer-tools"><div class="model-chip"><span></span><select id="modelSelect" aria-label="Gemini model"><option value="configured">Gemini · configured model</option></select></div><div class="send-side"><span class="hint">AI can make mistakes</span><button id="sendBtn" class="send-btn" aria-label="Send message">↑</button></div></div></div><div class="footer-caption">Powered by Gemini <span>·</span> Your API key stays on your server</div></footer>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body></html>

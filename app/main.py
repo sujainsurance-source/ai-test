@@ -1,6 +1,6 @@
 """Astra AI backend.
 
-FastAPI + Google Gen AI SDK. The Gemini API key is read only from config.py's
+FastAPI + Google Gen AI SDK. The Gemini API key is read only from
 environment-backed settings and is never returned to the browser.
 """
 from __future__ import annotations
@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -38,7 +39,7 @@ MAX_TOTAL_CHARS = 120000
 app = FastAPI(
     title=APP_NAME,
     description="Astra AI conversational API powered by Google Gemini.",
-    version="2.0.0",
+    version="2.1.0",
     docs_url="/api/docs",
     redoc_url="/api/redoc",
 )
@@ -79,6 +80,13 @@ def create_gemini_client() -> genai.Client:
             detail="Gemini API key is not configured. Set GEMINI_API_KEY in the hosting environment.",
         )
     return genai.Client(api_key=api_key)
+
+
+def log_gemini_api_error(operation: str, exc: genai_errors.APIError) -> None:
+    """Log provider status and message without exposing credentials to clients."""
+    status = getattr(exc, "code", "unknown")
+    message = getattr(exc, "message", None) or str(exc)
+    logger.error("Gemini %s API error | HTTP=%s | %s", operation, status, message)
 
 
 def build_contents(messages: list[ChatMessage]) -> list[types.Content]:
@@ -157,11 +165,17 @@ def live_health():
         }
     except HTTPException:
         raise
-    except Exception as exc:
-        logger.error("Gemini live health check failed: %s", type(exc).__name__)
+    except genai_errors.APIError as exc:
+        log_gemini_api_error("live health check", exc)
         raise HTTPException(
             status_code=502,
-            detail="Gemini connection test failed. Check Render logs and API key/model access.",
+            detail="Gemini connection test failed. See Render logs for the provider status and message.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected Gemini live health check error: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Unexpected Gemini connection error. Check Render logs.",
         ) from exc
 
 
@@ -207,15 +221,17 @@ def chat(payload: ChatRequest):
 
     except HTTPException:
         raise
-    except Exception as exc:
-        # Do not send provider exception text or secrets to the browser.
-        logger.error("Gemini chat request failed: %s", type(exc).__name__)
+    except genai_errors.APIError as exc:
+        log_gemini_api_error("chat", exc)
         raise HTTPException(
             status_code=502,
-            detail=(
-                "Gemini request failed. Check API key validity, model access, "
-                "quota, and the Render service logs."
-            ),
+            detail="Gemini request failed. See Render logs for the provider status and message.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected Gemini chat error: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Unexpected Gemini request error. Check Render logs.",
         ) from exc
 
 

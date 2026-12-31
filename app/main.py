@@ -164,7 +164,7 @@ def generate_sarvam_reply(messages: list[ChatMessage]) -> str:
         raise ProviderRequestError("Sarvam response format was not recognized.") from exc
 
     if isinstance(answer, list):
-        answer = "\\n".join(
+        answer = "\n".join(
             part.get("text", "") for part in answer if isinstance(part, dict)
         )
     if not isinstance(answer, str) or not answer.strip():

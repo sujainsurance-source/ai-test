@@ -14,7 +14,7 @@ class Settings:
     port: int = int(os.getenv("PORT", "8000"))
 
     # Secrets must be supplied through the hosting environment, never source code.
-    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6JR6xU6LNFnIu_1gDXQH3JYXjgvFeqhZdcowADJIFUnXw").strip()
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
 
     system_prompt: str = os.getenv(

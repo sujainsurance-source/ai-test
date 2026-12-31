@@ -12,7 +12,7 @@ class Settings:
     app_env: str = os.getenv("APP_ENV", "production")
     host: str = os.getenv("HOST", "0.0.0.0")
     port: int = int(os.getenv("PORT", "8000"))
-    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6IvGTeuHNvhjfbUdY42-kAvoKUd9EFrFok1X9NX-tuQbg").strip()
     # Gemini 2.5 Flash is no longer available to new users; use the current
     # Interactions API model recommended by Google's migration response.
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()

@@ -11,7 +11,7 @@ class Settings:
     app_env: str = os.getenv("APP_ENV", "development")
     host: str = os.getenv("HOST", "127.0.0.1")
     port: int = int(os.getenv("PORT", "8000"))
-    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6J4F6Ir1Mu4ROSbeEu8HsN-XQxD9WYjulp0_x0rkMIFxA")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     system_prompt: str = os.getenv(
         "SYSTEM_PROMPT",

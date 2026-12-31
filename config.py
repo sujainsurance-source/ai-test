@@ -17,7 +17,7 @@ class Settings:
     ai_provider: str = os.getenv("AI_PROVIDER", "sarvam").strip().lower()
 
     # Provider secrets must be configured in Render, never committed to source.
-    sarvam_api_key: str = os.getenv("SARVAM_API_KEY", "sk_127ccq36_G5OU3K7YtAfL5W62QPNrjbQB").strip()
+    sarvam_api_key: str = os.getenv("SARVAM_API_KEY", "").strip()
     sarvam_model: str = os.getenv("SARVAM_MODEL", "sarvam-105b").strip()
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()

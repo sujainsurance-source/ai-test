@@ -1,25 +1,36 @@
-"""Astra AI - Gemini Helium chatbot served with its frontend."""
+"""Astra AI — FastAPI backend for the Gemini chat interface."""
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
 from google import genai
+from pydantic import BaseModel, Field, field_validator
 
 from config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 
-app = FastAPI(title=settings.app_name, version="1.3.0")
+if not STATIC.is_dir():
+    raise RuntimeError(f"Frontend static directory was not found: {STATIC}")
+
+app = FastAPI(title=settings.app_name, version="1.4.0")
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=30000)
+
+    @field_validator("content")
+    @classmethod
+    def strip_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Message content cannot be blank.")
+        return value
 
 
 class ChatRequest(BaseModel):
@@ -35,7 +46,7 @@ def get_client() -> genai.Client:
     if not settings.gemini_api_key:
         raise HTTPException(
             status_code=503,
-            detail="Gemini API key is not configured. Add GEMINI_API_KEY in Render Environment.",
+            detail="Gemini API key is not configured on the server.",
         )
     return genai.Client(api_key=settings.gemini_api_key)
 
@@ -47,6 +58,7 @@ def home():
 
 @app.get("/api/health")
 def health():
+    # This confirms configuration only; it does not make a live Gemini API call.
     return {
         "status": "ok",
         "app": settings.app_name,
@@ -58,25 +70,30 @@ def health():
 
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(payload: ChatRequest):
+    if payload.messages[-1].role != "user":
+        raise HTTPException(
+            status_code=400,
+            detail="The final conversation message must be from the user.",
+        )
+
     client = get_client()
+    recent_messages = payload.messages[-settings.max_history_messages :]
 
-    # Keep recent conversation context while avoiding a database requirement.
-    conversation = []
-    for item in payload.messages[-settings.max_history_messages:]:
-        speaker = "User" if item.role == "user" else "Assistant"
-        conversation.append(f"{speaker}: {item.content}")
-
-    prompt = (
-        f"System instructions:\n{settings.system_prompt}\n\n"
-        "Conversation so far (continue by answering the latest user message):\n"
-        + "\n\n".join(conversation)
-    )
+    # Preserve Gemini's native user/model roles rather than flattening the chat.
+    contents = [
+        {
+            "role": "user" if item.role == "user" else "model",
+            "parts": [{"text": item.content}],
+        }
+        for item in recent_messages
+    ]
 
     try:
         response = client.models.generate_content(
             model=settings.gemini_model,
-            contents=prompt,
+            contents=contents,
             config=genai.types.GenerateContentConfig(
+                system_instruction=settings.system_prompt,
                 max_output_tokens=settings.max_output_tokens,
             ),
         )
@@ -84,14 +101,14 @@ def chat(payload: ChatRequest):
         if not answer:
             raise RuntimeError("Gemini returned an empty response.")
         return ChatResponse(reply=answer, model=settings.gemini_model)
-    except HTTPException:
-        raise
     except Exception as exc:
-        # Provider errors are logged server-side; credentials are never sent to the browser.
-        print(f"Gemini GenerateContent request failed: {type(exc).__name__}: {exc}")
+        print(f"Gemini GenerateContent failed ({type(exc).__name__}): {exc}")
         raise HTTPException(
             status_code=502,
-            detail="Gemini request failed. Check the Render API key, model access, quota, and server logs.",
+            detail=(
+                "Gemini request failed. Check server logs for the provider "
+                "error, API-key validity, model access, and quota."
+            ),
         ) from exc
 
 

@@ -1,4 +1,4 @@
-"""Astra AI - Gemini Interactions API chatbot served with its frontend."""
+"""Astra AI - Gemini GenerateContent API chatbot served with its frontend."""
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +13,7 @@ from config import settings
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 
-app = FastAPI(title=settings.app_name, version="1.1.0")
+app = FastAPI(title=settings.app_name, version="1.2.0")
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 
@@ -52,7 +52,7 @@ def health():
         "app": settings.app_name,
         "model": settings.gemini_model,
         "configured": bool(settings.gemini_api_key),
-        "api": "Gemini Interactions API",
+        "api": "Gemini GenerateContent API",
     }
 
 
@@ -74,12 +74,11 @@ def chat(payload: ChatRequest):
     )
 
     try:
-        interaction = client.interactions.create(
+        response = client.models.generate_content(
             model=settings.gemini_model,
-            input=prompt,
-            store=False,
+            contents=prompt,
         )
-        answer = (interaction.output_text or "").strip()
+        answer = (response.text or "").strip()
         if not answer:
             raise RuntimeError("Gemini returned an empty response.")
         return ChatResponse(reply=answer, model=settings.gemini_model)
@@ -87,7 +86,7 @@ def chat(payload: ChatRequest):
         raise
     except Exception as exc:
         # Never return provider details or credentials to the browser.
-        print(f"Gemini Interactions request failed: {type(exc).__name__}: {exc}")
+        print(f"Gemini GenerateContent request failed: {type(exc).__name__}: {exc}")
         raise HTTPException(
             status_code=502,
             detail="Gemini request failed. Check the Render API key, model access, quota, and server logs.",

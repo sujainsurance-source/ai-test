@@ -13,9 +13,15 @@ class Settings:
     host: str = os.getenv("HOST", "0.0.0.0")
     port: int = int(os.getenv("PORT", "8000"))
 
-    # Secrets must be supplied through the hosting environment, never source code.
-    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "AQ.Ab8RN6JbT6YRM2tcBIXCoNR1y9TlNCsH9ZugQZCdCx22OqX0zQ").strip()
-    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash").strip()
+    # Select "sarvam" or "gemini" using the AI_PROVIDER environment variable.
+    ai_provider: str = os.getenv("AI_PROVIDER", "sarvam").strip().lower()
+
+    # Provider secrets must be configured in Render, never committed to source.
+    sarvam_api_key: str = os.getenv("SARVAM_API_KEY", "").strip()
+    sarvam_model: str = os.getenv("SARVAM_MODEL", "sarvam-105b").strip()
+
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-helium").strip()
 
     system_prompt: str = os.getenv(
         "SYSTEM_PROMPT",

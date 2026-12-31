@@ -32,7 +32,7 @@ APP_NAME = settings.app_name
 PROVIDER = settings.ai_provider if settings.ai_provider in {"sarvam", "gemini"} else "sarvam"
 MODEL_NAME = settings.sarvam_model if PROVIDER == "sarvam" else settings.gemini_model
 MAX_HISTORY = max(1, min(int(settings.max_history_messages), 100))
-MAX_OUTPUT_TOKENS = max(1, min(int(settings.max_output_tokens), 65536))
+MAX_OUTPUT_TOKENS = max(1, min(int(settings.max_output_tokens), 4096))
 MAX_MESSAGE_CHARS = 30000
 MAX_TOTAL_CHARS = 120000
 SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions"
@@ -125,8 +125,16 @@ def generate_sarvam_reply(messages: list[ChatMessage]) -> str:
         {"role": message.role, "content": message.content}
         for message in messages[-MAX_HISTORY:]
     )
+    # Disable Sarvam-105B reasoning for ordinary replies so the output budget
+    # is used for the actual answer rather than internal reasoning.
     body = json.dumps(
-        {"model": settings.sarvam_model, "messages": conversation}
+        {
+            "model": settings.sarvam_model,
+            "messages": conversation,
+            "max_tokens": MAX_OUTPUT_TOKENS,
+            "reasoning_effort": None,
+            "temperature": 0.7,
+        }
     ).encode("utf-8")
     request = URLRequest(
         SARVAM_CHAT_URL,
@@ -158,9 +166,11 @@ def generate_sarvam_reply(messages: list[ChatMessage]) -> str:
         raise ProviderRequestError("Sarvam returned an invalid response.") from exc
 
     try:
-        answer = result["choices"][0]["message"]["content"]
+        choice = result["choices"][0]
+        message = choice["message"]
+        answer = message.get("content")
     except (KeyError, IndexError, TypeError) as exc:
-        logger.error("Sarvam response did not contain choices[0].message.content.")
+        logger.error("Sarvam response did not contain choices[0].message.")
         raise ProviderRequestError("Sarvam response format was not recognized.") from exc
 
     if isinstance(answer, list):
@@ -168,7 +178,19 @@ def generate_sarvam_reply(messages: list[ChatMessage]) -> str:
             part.get("text", "") for part in answer if isinstance(part, dict)
         )
     if not isinstance(answer, str) or not answer.strip():
-        raise ProviderRequestError("Sarvam returned an empty response.")
+        finish_reason = choice.get("finish_reason", "unknown")
+        reasoning = message.get("reasoning_content")
+        reasoning_chars = len(reasoning) if isinstance(reasoning, str) else 0
+        request_id = result.get("id", "unknown")
+        logger.error(
+            "Sarvam empty final content | finish_reason=%s | reasoning_chars=%s | request_id=%s",
+            finish_reason,
+            reasoning_chars,
+            request_id,
+        )
+        raise ProviderRequestError(
+            "Sarvam returned no final answer. Try again; if it repeats, check Render logs."
+        )
     return answer.strip()
 
 

@@ -1,13 +1,12 @@
-"""Astra AI backend.
-
-FastAPI + Google Gen AI SDK. The Gemini API key is read only from
-environment-backed settings and is never returned to the browser.
-"""
+"""Astra AI backend with Gemini and Sarvam chat providers."""
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Literal
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as URLRequest, urlopen
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
@@ -30,16 +29,18 @@ if not (STATIC_DIR / "index.html").is_file():
     raise RuntimeError(f"Frontend entry file does not exist: {STATIC_DIR / 'index.html'}")
 
 APP_NAME = settings.app_name
-MODEL_NAME = settings.gemini_model
+PROVIDER = settings.ai_provider if settings.ai_provider in {"sarvam", "gemini"} else "sarvam"
+MODEL_NAME = settings.sarvam_model if PROVIDER == "sarvam" else settings.gemini_model
 MAX_HISTORY = max(1, min(int(settings.max_history_messages), 100))
 MAX_OUTPUT_TOKENS = max(1, min(int(settings.max_output_tokens), 65536))
 MAX_MESSAGE_CHARS = 30000
 MAX_TOTAL_CHARS = 120000
+SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions"
 
 app = FastAPI(
     title=APP_NAME,
-    description="Astra AI conversational API powered by Google Gemini.",
-    version="2.1.0",
+    description="Astra AI conversational API powered by Sarvam AI or Google Gemini.",
+    version="3.0.0",
     docs_url="/api/docs",
     redoc_url="/api/redoc",
 )
@@ -71,30 +72,41 @@ class ChatResponse(BaseModel):
     model: str
 
 
+class ProviderRequestError(Exception):
+    """A provider returned an HTTP or response-format error."""
+
+
+def provider_is_configured() -> bool:
+    if PROVIDER == "sarvam":
+        return bool(settings.sarvam_api_key)
+    return bool(settings.gemini_api_key)
+
+
+def require_provider_key() -> None:
+    if provider_is_configured():
+        return
+    variable = "SARVAM_API_KEY" if PROVIDER == "sarvam" else "GEMINI_API_KEY"
+    raise HTTPException(
+        status_code=503,
+        detail=f"{PROVIDER.title()} API key is not configured. Set {variable} in the hosting environment.",
+    )
+
+
 def create_gemini_client() -> genai.Client:
-    """Create a server-side Gemini client using the configured secret."""
-    api_key = settings.gemini_api_key
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="Gemini API key is not configured. Set GEMINI_API_KEY in the hosting environment.",
-        )
-    return genai.Client(api_key=api_key)
+    require_provider_key()
+    return genai.Client(api_key=settings.gemini_api_key)
 
 
 def log_gemini_api_error(operation: str, exc: genai_errors.APIError) -> None:
-    """Log provider status and message without exposing credentials to clients."""
     status = getattr(exc, "code", "unknown")
     message = getattr(exc, "message", None) or str(exc)
     logger.error("Gemini %s API error | HTTP=%s | %s", operation, status, message)
 
 
 def build_contents(messages: list[ChatMessage]) -> list[types.Content]:
-    """Convert the UI's user/assistant history to Gemini's user/model format."""
-    selected = messages[-MAX_HISTORY:]
+    """Convert UI history to Gemini's user/model format."""
     contents: list[types.Content] = []
-
-    for message in selected:
+    for message in messages[-MAX_HISTORY:]:
         role = "user" if message.role == "user" else "model"
         contents.append(
             types.Content(
@@ -103,6 +115,85 @@ def build_contents(messages: list[ChatMessage]) -> list[types.Content]:
             )
         )
     return contents
+
+
+def generate_sarvam_reply(messages: list[ChatMessage]) -> str:
+    """Call Sarvam's OpenAI-compatible chat completions endpoint."""
+    require_provider_key()
+    conversation = [{"role": "system", "content": settings.system_prompt}]
+    conversation.extend(
+        {"role": message.role, "content": message.content}
+        for message in messages[-MAX_HISTORY:]
+    )
+    body = json.dumps(
+        {"model": settings.sarvam_model, "messages": conversation}
+    ).encode("utf-8")
+    request = URLRequest(
+        SARVAM_CHAT_URL,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "api-subscription-key": settings.sarvam_api_key,
+        },
+        method="POST",
+    )
+
+    try:
+        with urlopen(request, timeout=90) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        error_body = exc.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(error_body)
+            provider_message = parsed.get("error", {}).get("message", error_body)
+        except (json.JSONDecodeError, AttributeError):
+            provider_message = error_body or str(exc)
+        logger.error("Sarvam chat API error | HTTP=%s | %s", exc.code, provider_message[:1000])
+        raise ProviderRequestError(f"Sarvam returned HTTP {exc.code}. Check Render logs.") from exc
+    except (URLError, TimeoutError) as exc:
+        logger.exception("Sarvam network error: %s", type(exc).__name__)
+        raise ProviderRequestError("Could not connect to Sarvam. Check Render logs.") from exc
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        logger.exception("Sarvam returned an invalid JSON response.")
+        raise ProviderRequestError("Sarvam returned an invalid response.") from exc
+
+    try:
+        answer = result["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        logger.error("Sarvam response did not contain choices[0].message.content.")
+        raise ProviderRequestError("Sarvam response format was not recognized.") from exc
+
+    if isinstance(answer, list):
+        answer = "\\n".join(
+            part.get("text", "") for part in answer if isinstance(part, dict)
+        )
+    if not isinstance(answer, str) or not answer.strip():
+        raise ProviderRequestError("Sarvam returned an empty response.")
+    return answer.strip()
+
+
+def generate_gemini_reply(messages: list[ChatMessage]) -> str:
+    """Generate a response through the Google Gemini SDK."""
+    client = create_gemini_client()
+    result = client.models.generate_content(
+        model=settings.gemini_model,
+        contents=build_contents(messages),
+        config=types.GenerateContentConfig(
+            system_instruction=settings.system_prompt,
+            max_output_tokens=MAX_OUTPUT_TOKENS,
+            temperature=0.7,
+        ),
+    )
+    answer = (result.text or "").strip()
+    if not answer:
+        raise ProviderRequestError("Gemini returned an empty response.")
+    return answer
+
+
+def generate_reply(messages: list[ChatMessage]) -> str:
+    if PROVIDER == "sarvam":
+        return generate_sarvam_reply(messages)
+    return generate_gemini_reply(messages)
 
 
 @app.middleware("http")
@@ -129,37 +220,36 @@ async def favicon():
 
 @app.get("/api/health")
 async def health():
-    """Fast status check. 'configured' does not mean the key was authenticated."""
+    """Fast status check; configured does not mean the provider key was authenticated."""
     return {
         "status": "ok",
         "app": APP_NAME,
+        "provider": "Sarvam AI" if PROVIDER == "sarvam" else "Google Gemini",
         "model": MODEL_NAME,
-        "configured": bool(settings.gemini_api_key),
-        "provider": "Google Gemini",
-        "api": "GenerateContent",
+        "configured": provider_is_configured(),
+        "api": "Chat Completions" if PROVIDER == "sarvam" else "GenerateContent",
         "authentication_tested": False,
     }
 
 
 @app.get("/api/health/live")
 def live_health():
-    """Perform a real minimal Gemini request to verify credentials and model access."""
-    client = create_gemini_client()
+    """Make a real small request to verify the selected provider credentials and model."""
     try:
-        result = client.models.generate_content(
-            model=MODEL_NAME,
-            contents="Reply with exactly: OK",
-            config=types.GenerateContentConfig(
-                max_output_tokens=8,
-                temperature=0,
-            ),
-        )
-        reply = (result.text or "").strip()
-        if not reply:
-            raise RuntimeError("Gemini returned no text.")
+        if PROVIDER == "sarvam":
+            generate_sarvam_reply([ChatMessage(role="user", content="Reply with exactly: OK")])
+        else:
+            client = create_gemini_client()
+            result = client.models.generate_content(
+                model=settings.gemini_model,
+                contents="Reply with exactly: OK",
+                config=types.GenerateContentConfig(max_output_tokens=8, temperature=0),
+            )
+            if not (result.text or "").strip():
+                raise ProviderRequestError("Gemini returned an empty response.")
         return {
             "status": "connected",
-            "provider": "Google Gemini",
+            "provider": "Sarvam AI" if PROVIDER == "sarvam" else "Google Gemini",
             "model": MODEL_NAME,
             "authentication_tested": True,
         }
@@ -169,13 +259,15 @@ def live_health():
         log_gemini_api_error("live health check", exc)
         raise HTTPException(
             status_code=502,
-            detail="Gemini connection test failed. See Render logs for the provider status and message.",
+            detail="Gemini connection test failed. See Render logs for provider details.",
         ) from exc
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("Unexpected Gemini live health check error: %s", type(exc).__name__)
+        logger.exception("Unexpected %s live health check error: %s", PROVIDER, type(exc).__name__)
         raise HTTPException(
             status_code=502,
-            detail="Unexpected Gemini connection error. Check Render logs.",
+            detail=f"Unexpected {PROVIDER.title()} connection error. Check Render logs.",
         ) from exc
 
 
@@ -183,10 +275,7 @@ def live_health():
 def chat(payload: ChatRequest):
     """Generate an assistant response using the recent conversation context."""
     if payload.messages[-1].role != "user":
-        raise HTTPException(
-            status_code=400,
-            detail="The last message must be from the user.",
-        )
+        raise HTTPException(status_code=400, detail="The last message must be from the user.")
 
     total_chars = sum(len(message.content) for message in payload.messages)
     if total_chars > MAX_TOTAL_CHARS:
@@ -195,51 +284,32 @@ def chat(payload: ChatRequest):
             detail=f"Conversation is too long. Maximum total input is {MAX_TOTAL_CHARS} characters.",
         )
 
-    client = create_gemini_client()
-    contents = build_contents(payload.messages)
-
     try:
-        result = client.models.generate_content(
-            model=MODEL_NAME,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=settings.system_prompt,
-                max_output_tokens=MAX_OUTPUT_TOKENS,
-                temperature=0.7,
-            ),
-        )
-
-        answer = (result.text or "").strip()
-        if not answer:
-            logger.warning("Gemini returned an empty response.")
-            raise HTTPException(
-                status_code=502,
-                detail="Gemini returned an empty response. Please try again.",
-            )
-
+        answer = generate_reply(payload.messages)
         return ChatResponse(reply=answer, model=MODEL_NAME)
-
     except HTTPException:
         raise
     except genai_errors.APIError as exc:
         log_gemini_api_error("chat", exc)
         raise HTTPException(
             status_code=502,
-            detail="Gemini request failed. See Render logs for the provider status and message.",
+            detail="Gemini request failed. See Render logs for provider details.",
         ) from exc
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("Unexpected Gemini chat error: %s", type(exc).__name__)
+        logger.exception("Unexpected %s chat error: %s", PROVIDER, type(exc).__name__)
         raise HTTPException(
             status_code=502,
-            detail="Unexpected Gemini request error. Check Render logs.",
+            detail=f"Unexpected {PROVIDER.title()} request error. Check Render logs.",
         ) from exc
 
 
 @app.get("/api/models")
 async def models():
-    """Expose the configured model only; users cannot override server policy."""
+    """Expose the active server-side provider and model without revealing secrets."""
     return {
-        "provider": "Google Gemini",
+        "provider": "Sarvam AI" if PROVIDER == "sarvam" else "Google Gemini",
         "configured_model": MODEL_NAME,
         "available": [MODEL_NAME],
     }

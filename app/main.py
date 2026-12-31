@@ -1,40 +1,68 @@
-"""Astra AI — FastAPI backend for the Gemini chat interface."""
+"""Astra AI backend.
+
+FastAPI + Google Gen AI SDK. The Gemini API key is read only from config.py's
+environment-backed settings and is never returned to the browser.
+"""
+from __future__ import annotations
+
+import logging
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from google import genai
-from pydantic import BaseModel, Field, field_validator
+from google.genai import types
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from config import settings
 
-ROOT = Path(__file__).resolve().parent.parent
-STATIC = ROOT / "static"
+logger = logging.getLogger("astra.api")
 
-if not STATIC.is_dir():
-    raise RuntimeError(f"Frontend static directory was not found: {STATIC}")
+ROOT_DIR = Path(__file__).resolve().parent.parent
+STATIC_DIR = ROOT_DIR / "static"
 
-app = FastAPI(title=settings.app_name, version="1.4.0")
-app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
+if not STATIC_DIR.is_dir():
+    raise RuntimeError(f"Static directory does not exist: {STATIC_DIR}")
+if not (STATIC_DIR / "index.html").is_file():
+    raise RuntimeError(f"Frontend entry file does not exist: {STATIC_DIR / 'index.html'}")
+
+APP_NAME = settings.app_name
+MODEL_NAME = settings.gemini_model
+MAX_HISTORY = max(1, min(int(settings.max_history_messages), 100))
+MAX_OUTPUT_TOKENS = max(1, min(int(settings.max_output_tokens), 65536))
+MAX_MESSAGE_CHARS = 30000
+MAX_TOTAL_CHARS = 120000
+
+app = FastAPI(
+    title=APP_NAME,
+    description="Astra AI conversational API powered by Google Gemini.",
+    version="2.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
-class Message(BaseModel):
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=30000)
+    content: str = Field(min_length=1, max_length=MAX_MESSAGE_CHARS)
 
     @field_validator("content")
     @classmethod
-    def strip_content(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
+    def reject_blank_content(cls, value: str) -> str:
+        if not value.strip():
             raise ValueError("Message content cannot be blank.")
         return value
 
 
 class ChatRequest(BaseModel):
-    messages: list[Message] = Field(min_length=1, max_length=100)
+    model_config = ConfigDict(extra="forbid")
+
+    messages: list[ChatMessage] = Field(min_length=1, max_length=100)
 
 
 class ChatResponse(BaseModel):
@@ -42,74 +70,163 @@ class ChatResponse(BaseModel):
     model: str
 
 
-def get_client() -> genai.Client:
-    if not settings.gemini_api_key:
+def create_gemini_client() -> genai.Client:
+    """Create a server-side Gemini client using the configured secret."""
+    api_key = settings.gemini_api_key
+    if not api_key:
         raise HTTPException(
             status_code=503,
-            detail="Gemini API key is not configured on the server.",
+            detail="Gemini API key is not configured. Set GEMINI_API_KEY in the hosting environment.",
         )
-    return genai.Client(api_key=settings.gemini_api_key)
+    return genai.Client(api_key=api_key)
 
 
-@app.get("/")
-def home():
-    return FileResponse(STATIC / "index.html")
+def build_contents(messages: list[ChatMessage]) -> list[types.Content]:
+    """Convert the UI's user/assistant history to Gemini's user/model format."""
+    selected = messages[-MAX_HISTORY:]
+    contents: list[types.Content] = []
+
+    for message in selected:
+        role = "user" if message.role == "user" else "model"
+        contents.append(
+            types.Content(
+                role=role,
+                parts=[types.Part.from_text(text=message.content)],
+            )
+        )
+    return contents
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.get("/", include_in_schema=False)
+async def home():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    favicon_path = STATIC_DIR / "favicon.ico"
+    if favicon_path.is_file():
+        return FileResponse(favicon_path)
+    raise HTTPException(status_code=404, detail="Favicon not found.")
 
 
 @app.get("/api/health")
-def health():
-    # This confirms configuration only; it does not make a live Gemini API call.
+async def health():
+    """Fast status check. 'configured' does not mean the key was authenticated."""
     return {
         "status": "ok",
-        "app": settings.app_name,
-        "model": settings.gemini_model,
+        "app": APP_NAME,
+        "model": MODEL_NAME,
         "configured": bool(settings.gemini_api_key),
-        "api": "Gemini GenerateContent API",
+        "provider": "Google Gemini",
+        "api": "GenerateContent",
+        "authentication_tested": False,
     }
+
+
+@app.get("/api/health/live")
+def live_health():
+    """Perform a real minimal Gemini request to verify credentials and model access."""
+    client = create_gemini_client()
+    try:
+        result = client.models.generate_content(
+            model=MODEL_NAME,
+            contents="Reply with exactly: OK",
+            config=types.GenerateContentConfig(
+                max_output_tokens=8,
+                temperature=0,
+            ),
+        )
+        reply = (result.text or "").strip()
+        if not reply:
+            raise RuntimeError("Gemini returned no text.")
+        return {
+            "status": "connected",
+            "provider": "Google Gemini",
+            "model": MODEL_NAME,
+            "authentication_tested": True,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Gemini live health check failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Gemini connection test failed. Check Render logs and API key/model access.",
+        ) from exc
 
 
 @app.post("/api/chat", response_model=ChatResponse)
 def chat(payload: ChatRequest):
+    """Generate an assistant response using the recent conversation context."""
     if payload.messages[-1].role != "user":
         raise HTTPException(
             status_code=400,
-            detail="The final conversation message must be from the user.",
+            detail="The last message must be from the user.",
         )
 
-    client = get_client()
-    recent_messages = payload.messages[-settings.max_history_messages :]
+    total_chars = sum(len(message.content) for message in payload.messages)
+    if total_chars > MAX_TOTAL_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Conversation is too long. Maximum total input is {MAX_TOTAL_CHARS} characters.",
+        )
 
-    # Preserve Gemini's native user/model roles rather than flattening the chat.
-    contents = [
-        {
-            "role": "user" if item.role == "user" else "model",
-            "parts": [{"text": item.content}],
-        }
-        for item in recent_messages
-    ]
+    client = create_gemini_client()
+    contents = build_contents(payload.messages)
 
     try:
-        response = client.models.generate_content(
-            model=settings.gemini_model,
+        result = client.models.generate_content(
+            model=MODEL_NAME,
             contents=contents,
-            config=genai.types.GenerateContentConfig(
+            config=types.GenerateContentConfig(
                 system_instruction=settings.system_prompt,
-                max_output_tokens=settings.max_output_tokens,
+                max_output_tokens=MAX_OUTPUT_TOKENS,
+                temperature=0.7,
             ),
         )
-        answer = (response.text or "").strip()
+
+        answer = (result.text or "").strip()
         if not answer:
-            raise RuntimeError("Gemini returned an empty response.")
-        return ChatResponse(reply=answer, model=settings.gemini_model)
+            logger.warning("Gemini returned an empty response.")
+            raise HTTPException(
+                status_code=502,
+                detail="Gemini returned an empty response. Please try again.",
+            )
+
+        return ChatResponse(reply=answer, model=MODEL_NAME)
+
+    except HTTPException:
+        raise
     except Exception as exc:
-        print(f"Gemini GenerateContent failed ({type(exc).__name__}): {exc}")
+        # Do not send provider exception text or secrets to the browser.
+        logger.error("Gemini chat request failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=502,
             detail=(
-                "Gemini request failed. Check server logs for the provider "
-                "error, API-key validity, model access, and quota."
+                "Gemini request failed. Check API key validity, model access, "
+                "quota, and the Render service logs."
             ),
         ) from exc
+
+
+@app.get("/api/models")
+async def models():
+    """Expose the configured model only; users cannot override server policy."""
+    return {
+        "provider": "Google Gemini",
+        "configured_model": MODEL_NAME,
+        "available": [MODEL_NAME],
+    }
 
 
 if __name__ == "__main__":
@@ -119,5 +236,5 @@ if __name__ == "__main__":
         "app.main:app",
         host=settings.host,
         port=settings.port,
-        reload=settings.app_env == "development",
+        reload=settings.app_env.lower() == "development",
     )

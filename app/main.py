@@ -1,4 +1,4 @@
-"""Astra AI - Gemini GenerateContent API chatbot served with its frontend."""
+"""Astra AI - Gemini Helium chatbot served with its frontend."""
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +13,7 @@ from config import settings
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 
-app = FastAPI(title=settings.app_name, version="1.2.0")
+app = FastAPI(title=settings.app_name, version="1.3.0")
 app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
 
 
@@ -60,8 +60,7 @@ def health():
 def chat(payload: ChatRequest):
     client = get_client()
 
-    # The browser sends the conversation history. Convert it to a single
-    # readable prompt so every request is stateless and needs no DB/session.
+    # Keep recent conversation context while avoiding a database requirement.
     conversation = []
     for item in payload.messages[-settings.max_history_messages:]:
         speaker = "User" if item.role == "user" else "Assistant"
@@ -77,6 +76,9 @@ def chat(payload: ChatRequest):
         response = client.models.generate_content(
             model=settings.gemini_model,
             contents=prompt,
+            config=genai.types.GenerateContentConfig(
+                max_output_tokens=settings.max_output_tokens,
+            ),
         )
         answer = (response.text or "").strip()
         if not answer:
@@ -85,7 +87,7 @@ def chat(payload: ChatRequest):
     except HTTPException:
         raise
     except Exception as exc:
-        # Never return provider details or credentials to the browser.
+        # Provider errors are logged server-side; credentials are never sent to the browser.
         print(f"Gemini GenerateContent request failed: {type(exc).__name__}: {exc}")
         raise HTTPException(
             status_code=502,
